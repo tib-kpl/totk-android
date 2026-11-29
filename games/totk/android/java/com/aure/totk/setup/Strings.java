@@ -173,7 +173,7 @@ final class Strings {
             case "buttons": return tr("Which face button is the Switch's A");
             case "audio_latency": return tr("Low · Balanced · Safe");
             case "game_language": return tr("Text and voices in the game");
-            case "rumble": return tr("Vibration strength · Off");
+            case "rumble": return tr("Off · 25–400 % of the game's signal");
             case "motion": return tr("Aiming by tilting the device or controller");
             default: return "";
         }
@@ -197,7 +197,7 @@ final class Strings {
             case "buttons": return tr("Nintendo: every button does what its label says, so A is A. Xbox: buttons act by position like on a Switch, so the right-hand button is A even though it is labelled B. Choose Xbox for gamepads with Xbox labels.");
             case "audio_latency": return tr("How much sound is queued before it plays. Low reacts fastest; Safe avoids crackling on busy systems and wireless headphones.");
             case "game_language": return tr("The language of the game's text and voices. Device language follows this device's first language when the game has it, and falls back to English otherwise.");
-            case "rumble": return tr("The game's rumble on the controller's motors when it has its own, otherwise on this device's vibration motor. Off gives the game no rumble at all.");
+            case "rumble": return tr("The game's rumble on the controller's motors when it has its own, otherwise on this device's vibration motor. Off gives the game no rumble at all. Above 100 %, the game's rumble signal is amplified up to the motor's maximum; it cannot exceed the hardware's strength.");
             case "motion": return tr("The game's motion controls (aiming the bow, some puzzles) from the controller's gyroscope when it has one, otherwise from this device's. The game's own options can still turn motion aiming off.");
             default: return "";
         }
@@ -215,7 +215,7 @@ final class Strings {
                 switch (value) { case "tl": return tr("Top left"); case "tr": return tr("Top right"); case "bl": return tr("Bottom left"); default: return tr("Bottom right"); }
             case "buttons": return value.equals("xbox") ? tr("Xbox") : tr("Nintendo");
             case "game_language": return languageName(value);
-            case "rumble": return value.equals("0") ? tr("Off") : value + " %";
+            case "rumble": return value.equals("0") ? tr("Off") : value + " %" + (Integer.parseInt(value) > 100 ? tr(" (amplified)") : "");
             default: return value.isEmpty() ? value : Character.toUpperCase(value.charAt(0)) + value.substring(1);
         }
     }
@@ -468,7 +468,10 @@ final class Strings {
         switch (code == null ? "" : code) {
             case "absolute": case "traversal": return tr("This dump has file names that point outside its folder, so it was not imported.");
             case "symlink": return tr("This dump contains links, which a save set never has, so it was not imported.");
-            case "too_many": return tr("This has more than 500 files, so it is not a TotK save set.");
+            case "too_many": return tr("This exceeds the limit of ") + SaveManager.MAX_FILES + tr(" save files or ")
+                    + SaveManager.MAX_ENTRIES + tr(" dump entries") + (detail == null ? "." : ": " + detail);
+            case "path_bytes": return tr("The relative file names exceed ") + SaveManager.MAX_PATH_BYTES
+                    + tr(" bytes (") + (SaveManager.MAX_PATH_BYTES >> 20) + tr(" MiB) for one save set") + (detail == null ? "." : ": " + detail);
             case "too_big": return tr("This is larger than 128 MB, so it is not a TotK save set.");
             case "huge_file": return tr("It contains a file far larger than any save file, so it was not imported.");
             case "no_saves": return tr("No TotK saves found. A save set has slot_00 … slot_05 folders with progress.sav, or option.sav.");
@@ -651,6 +654,7 @@ final class Strings {
 
     static String error(String code) {
         switch (code == null ? "" : code) {
+            case "romfs_integrity": return tr("The base and update did not combine into the expected data: a dump may differ, or there may be a problem reading it. Verify or re-dump both files with your dump tool. Use the original 1.0.0 base and the 1.4.3 update. Share details helps us investigate.");
             case "hash_mismatch": return tr("A file does not match Tears of the Kingdom 1.4.3. Make sure the dump is complete (all split parts, update applied), then choose it again.");
             case "missing_input": return tr("Something is missing. Choose every requested file, then resume.");
             case "bad_keys": return tr("These keys cannot decrypt your game. Use the prod.keys dumped from your own console with firmware at least as new as the 1.4.3 update.");

@@ -69,12 +69,18 @@ both processes without a SharedPreferences cache. They contain no URL; changing 
 | Second screen | Off / On | `TOTK_COMPANION=0` / `1` |
 | Button layout | Nintendo / Xbox | `TOTK_FACE_BUTTONS=label` / `position` |
 | Audio latency | Low / Balanced / Safe | `TOTK_AUDIO_PREFILL_MS=10` / `20` / `40` |
-| Rumble | Off / 25–100 % | `TOTK_RUMBLE=0`, or `TOTK_RUMBLE=1` + `TOTK_RUMBLE_GAIN=0.25`…`1.0` |
+| Rumble | Off / 25 / 50 / 75 / 100 / 150 / 200 / 300 / 400 % | `TOTK_RUMBLE=0`, or `TOTK_RUMBLE=1` + `TOTK_RUMBLE_GAIN=0.25`…`4.0` |
 | Motion controls | On / Off | `TOTK_GYRO=1` / `0` |
 | Game language | Device language / a language | `TOTK_LOCALE=<device's first language tag>` / `TOTK_LANG=<code>` (`en-US`, `ja`, `de`, `fr`, `es`, `it`, `nl`, `ru`, `ko`, `zh-Hans`, `zh-Hant`, `pt-BR`) |
 
 The exact `settings.env` of each benchmarked device profile is recorded in
 [benchmarks/baseline-1.0.0.json](benchmarks/baseline-1.0.0.json).
+
+Rumble defaults to 100 %; presets leave it alone, and existing stored choices are retained. Above 100 %, the game's
+rumble signal is amplified up to each motor's maximum; it cannot exceed the hardware's strength. Strong signals
+already at the maximum will not get stronger. On motors without amplitude control, amplification can make more
+signals cross the on/off threshold rather than increase the motor's strength. Zero, stale signals, focus loss and
+pause still silence rumble. This does not change the vibration renewal timing.
 
 ## Useful `totk.env` switches
 
@@ -86,7 +92,10 @@ Everything not in the menu is a developer switch. A selection:
 | `TOTK_ASPECT=21:9` (or `4:3`, …) | Shows the game's view at that ratio with black bars instead of stretching it; the HUD and menus keep their proportions. |
 | `TOTK_AUTOLOAD=1` | Loads the newest save again at start. |
 | `TOTK_BENCH_TIME=02:00` | Benchmark-only, launch-time 1.4.3 effective clock override; strict `HH:MM` (`00:00`–`23:59`). Absent/`off` keeps native code/data unchanged, without a veneer; any other value logs one rejection and stays off. |
+| `TOTK_MAP_WARN=0` | Startup-only opt-out of the default-on, best-effort game-process map warning (unset or `1`). Own scans use 60/20/5 s below 40% / 60% / above, with hysteresis, activity/jump tightening and fresh lag-sample reuse. Reduces warning overhead, not mapping growth; warning can be late. Log at 80%, notice at 88%, clear below 84%; does not prevent the map-limit abort. `0` starts no sampler for this feature; `2` (trace) / `3` (TEST-ONLY) remain opt-in. No menu/settings migration. See [APP.md](../games/totk/android/APP.md#process-map-limit-warning-default-on). |
+| `TOTK_MAP_WARN_TEST_BAND=slow\|medium\|fast` | TEST ONLY with `TOTK_MAP_WARN=2`: force the 60/20/5-second band at safe low occupancy; default unset = adaptive. Modes 1/3 ignore it. Counts and 80/88/84 notice policy stay real; activity can still advance an evaluation. Remove after testing; never force slow near the limit. |
 | `TOTK_COMPANION=0` | Disables the second-screen companion at runtime (no controller, display listener or poller is started). |
+| `TOTK_PAUSE_ON_DISPLAY_OFF=0` | Startup-only opt-out of default-on owner-display sleep pause (#9). Exact `0` restores lifecycle/focus-only pause and registers no display/window observer; unset and other values keep it on. Set in `totk.env`, not the menu or `settings.env`, then restart. Startup logs the raw request, enabled state and conservative external-output bypass described below. |
 | `TOTK_COMPANION_LOG=1` | Logs each companion status change and the first full snapshot to `totk.log`. |
 | `TOTK_INPUT_LOG=1` | Logs each **−** / **R** overlay-chord decision as `[chord] …`. |
 | `TOTK_VK_SHOT=300` | Saves every 300th frame as a screenshot. |
@@ -104,6 +113,44 @@ The complete, current list of switches with their status and evidence is in
 [games/totk/android/APP.md](../games/totk/android/APP.md) (the *Integration opt-in qualification index* under
 [Device profiles](../games/totk/android/APP.md#device-profiles), and the sections on the picture, frame rate and
 presentation) and the diagnostic switches in [games/totk/android/DEBUGGING.md](../games/totk/android/DEBUGGING.md).
+
+### Display-sleep pause and mirrored output
+
+The game's own display OFF/DOZE/DOZE_SUSPEND/ON_SUSPEND state pauses after 250 ms of stability;
+ON/VR clears that facet after 250 ms. Activity and focus pauses remain independent. Display identity is
+resampled on configuration/resume, window layout/reattachment and DisplayManager callbacks, so a move
+does not retain another panel's sleep state. Layout listeners register only on attached live trees,
+idempotently across attach/merge; teardown removes the registration from the tree that holds it.
+No autosave or process-survival guarantee is added.
+
+For a primary/built-in owner only, a currently ON public, valid external display advertised in
+`DisplayManager.DISPLAY_CATEGORY_PRESENTATION` bypasses this new facet. The default built-in panel and the
+built-in second-panel pair identified by the existing `DisplayClass` product-info/PNP policy do not
+qualify. If the activity itself owns an external display, that owner's sleep still pauses the game.
+This is conservative detection of an available output, **not proof of mirroring or displayed content**:
+an unrelated public virtual/recording/external output can also bypass while it stays ON. Connection
+alone, VR, private, off or suspended displays do not qualify. State is sampled when the owner turns
+off and rechecked for display-state/hotplug changes and before committing the debounced decision:
+unplugging or sleeping the last eligible output lets the pause apply to an OFF owner.
+The default owner is presumed internal only when product info is absent;
+explicit external product info still makes it follow its own power state. Vendor mirrors absent from
+that category and inaccurate/missing product info cannot be reliably detected; same-vendor PNP heuristics
+can misclassify a display. An explicitly external default display can itself qualify as an output for
+a different built-in owner. An already-confirmed sleep can also clear for such an output while the
+same owner's state is UNKNOWN. For frozen visible HDMI/USB-C DP/cast gameplay, use
+`TOTK_PAUSE_ON_DISPLAY_OFF=0` and restart as a firmware escape hatch.
+With the override, ordinary `onPause`/`onStop` and single-display/modal-focus pause still apply.
+
+The canonical native `totk.log` records effective `display-sleep decision=...` changes with owner and
+external display IDs: `pause-applied`, `skipped-external`, `awake`, `opt-out`, or `unknown-retained`.
+The line distinguishes this facet from the combined game's pause state. Repeated unchanged callbacks
+do not repeat it; OFF/ON candidates and external-skip decisions wait for the 250 ms debounce. An idle
+output still reporting ON can still bypass indefinitely, but its ID and effective skip are now explicit.
+
+Device qualification must include moves between already-ON/OFF panels, disconnect/reconnect, mirrored
+and external-owned HDMI/DP/casting, private/virtual outputs, initial-OFF startup and ordinary sleep.
+Host framework doubles cannot establish what a vendor physically shows or reports.
+
 
 ### Quick-menu capture fix
 
