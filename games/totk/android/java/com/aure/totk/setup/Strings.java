@@ -94,8 +94,13 @@ final class Strings {
     static final String WHEN_STARTS = tr("when the game starts");
     static final String LOCKED_FRAMEGEN = tr("Set by frame generation");
     static String latencyConstraint(Settings settings) {
-        return "40".equals(settings.get("frame_rate")) ? tr("Fixed for 40 fps")
-                : "unlimited".equals(settings.get("frame_rate")) ? tr("Fixed for Unlimited") : LOCKED_FRAMEGEN;
+        if ("on".equals(settings.get("frame_gen"))) return LOCKED_FRAMEGEN;
+        switch (settings.get("frame_rate")) {
+            case "30": return tr("Fixed for 30 fps");
+            case "40": return tr("Fixed for 40 fps");
+            case "unlimited": return tr("Fixed for Unlimited");
+            default: return LOCKED_FRAMEGEN;
+        }
     }
     static final String NEEDS_UPSCALER = tr("Needs an upscaler (FSR 1 or Snapdragon GSR)");
     static final String HOLD = tr("Yes · press ");
@@ -180,7 +185,7 @@ final class Strings {
     }
     static String optionText(String key) {
         switch (key) {
-            case "frame_rate": return tr("How often the game itself updates. 30 fps is what the game was made for. 40 fps is a middle ground: Smoothest on 120 Hz displays; on 60 Hz it is uneven. The app requests 120 Hz but cannot override your display settings. 40, 60 and Unlimited turn frame generation off. 60 fps doubles the work for the processor and GPU; busy areas may drop below it. Unlimited lets the frame rate vary up to the game clock's 120 fps safety ceiling. It may run hotter and use more battery, and is best with a high-refresh screen. The app requests the display's highest supported refresh rate; Android may keep a lower mode.");
+            case "frame_rate": return tr("How often the game itself updates. 30 fps is what the game was made for; on Snapdragon 7 Gen 4-class chips, it uses its own clock with fixed presentation timing and latency. 40 fps is a middle ground: Smoothest on 120 Hz displays; on 60 Hz it is uneven. The app requests 120 Hz but cannot override your display settings. 40, 60 and Unlimited turn frame generation off. 60 fps doubles the work for the processor and GPU; busy areas may drop below it. Unlimited lets the frame rate vary up to the game clock's 120 fps safety ceiling. It may run hotter and use more battery, and is best with a high-refresh screen. The app requests the display's highest supported refresh rate; Android may keep a lower mode.");
             case "frame_gen": return tr("Draws an in-between picture from two real frames, so the screen updates 60 times a second while the game itself runs at 30. Motion looks smoother; input feels about one frame later.");
             case "render_res": return tr("The size the game draws its 3D scene at before it is enlarged to fill the screen. Smaller is faster and softer. Game default lets the game choose, as on the console.");
             case "latency": return tr("How many finished pictures may wait for the screen. Responsive shows each one as soon as possible; Smoothest keeps one more in reserve to hide uneven frames, at up to one more frame of input delay.");
