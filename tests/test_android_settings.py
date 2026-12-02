@@ -73,7 +73,8 @@ class SettingsTests(unittest.TestCase):
                         strings.index('    static final String NEEDS_UPSCALER')]
         labels = cls.classes / 'Strings.java'
         labels.write_text('package com.aure.totk.setup;\nfinal class Strings {\n'
-                          'static final String LOCKED_FRAMEGEN = "Set by frame generation";\n' + label + '}\n')
+                          'static final String LOCKED_FRAMEGEN = "Set by frame generation";\n'
+                          'static String tr(String s) { return s; }\n' + label + '}\n')
         subprocess.run([javac, '--release', '17', '-encoding', 'UTF-8', '-d', str(cls.classes),
                         str(SOURCE), str(PROBE), str(labels)], check=True, capture_output=True, text=True)
 
