@@ -987,6 +987,11 @@ target lead, ready/apply deadline slack and missed deadlines; they are not physi
 Keep `TOTK_PRESENT_CADENCE_TRACE` off for timing. Qualify with exact game-layer SurfaceFlinger actual
 presentation timestamps; generator counts and framework present fences cannot establish displayed60Hz.
 
+`TOTK_PRESENT_SLACK_STATS=1` is logging-only for ordinary non-framegen AHB on display0 (default0; startup `[totk-present-slack]`).
+`[present-slack] last300 applies` reports deadline slack buckets `<0/0–4/4–8/8–12/12–16/16–24/24–33/≥33ms/unknown`, infeasible counts and deadline/expected lead means.
+Match nearest expected-present to the immutable slot (earlier ties, ≤half-refresh); never extrapolate. `unknown-reasons` splits no-snapshot, stale (>2 refreshes), before-first, horizon, tolerance, empty/racing/period/display/invalid; `horizon-excess-refresh [1,2,3+]` uses ceil(target-minus-last / refresh) for unmatched beyond-horizon targets.
+The same line gives adjacent-ID fence intervals `1/2/3+/unknown` (async); reason totals equal unknown, horizon-excess totals equal horizon. Compare same-launch fence-pair shares, not physical scanout; previously accepted half-refresh edge matches remain known.
+
 `TOTK_PRESENT_FLOOR_NS=1` is a separate **experimental, default-off** locked-AHB
 qualification switch (only the exact value `1` enables it; unset/`0` retain the existing path).
 Odin's compositor trace demonstrates that an explicit desired timestamp **equal** to its
