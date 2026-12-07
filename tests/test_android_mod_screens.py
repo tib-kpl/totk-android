@@ -305,7 +305,7 @@ class ModScreenTests(unittest.TestCase):
         source = (JAVA / 'Strings.java').read_text()
         start = source.index('    static String date(long millis) {')
         date = source[start:source.index('\n    }', start) + 6]
-        strings = 'package com.aure.totk.setup; import java.util.Locale; class Strings {' + ''.join(f'static final String {s}="{s}";' for s in symbols) + 'static String bytes(long n){return "bytes="+n;}' + date + '}'
+        strings = 'package com.aure.totk.setup; import java.util.Locale; class Strings {' + ''.join(f'static final String {s}="{s}";' for s in symbols) + 'static String bytes(long n){return "bytes="+n;}static String tr(String english){return english;}' + date + '}'
         files = []
         for name, source in {**STUBS, 'Strings.java': strings, 'ModStoreProbe.java': STORE_PROBE, 'ModScreensProbe.java': PROBE}.items():
             p = cls.work / name; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(source); files.append(p)
