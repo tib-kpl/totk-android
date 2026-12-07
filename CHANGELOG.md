@@ -3,6 +3,22 @@
 All notable changes to TotK Native for Android (`com.aure.totk`). The app follows [semantic versioning](https://semver.org);
 the game version it runs is shown separately. versionCode = major × 10000 + minor × 100 + patch.
 
+## 1.3.0 (versionCode 10300), game 1.4.3
+
+Released 2026-12-05 as a pre-release.
+
+### Mods
+
+- Add a Mods manager for TotK 1.4.3: import folders or ZIPs of complete game files and validated
+  IPS/IPS32/pchtxt code patches; scan and review hand-placed folders in shared storage; import
+  `romfslite` full files (extended edit/deletion layouts are refused); choose options, enable
+  individual mods, change priority, inspect conflicts and delete mods. Changes apply next start; a one-time start without mods leaves your
+  choices intact. Existing installs may need their original setup files once to prepare code-patch
+  safety. Native `.tkcl` packages and executable modules are not supported. Back up saves before
+  trying mods. Includes adapted importer and patch-validation contributions from
+  KuriGohan-Kamehameha in [PR #58](https://github.com/AurelioB/totk-android/pull/58);
+  see the [mod guide](docs/mods.md).
+
 ## 1.2.0 (versionCode 10200), game 1.4.3
 
 Released 2026-12-03.

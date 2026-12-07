@@ -64,6 +64,8 @@
 #include "adreno_gmem.h"
 #include "android_exit_notice_jni.h"
 #include "overlay_chord.h"
+#include "mod_runtime.h"
+#include "mod_launch.h"
 int totk_host_main(int argc, char **argv);
 #include "android_pause.h"
 static AndroidGamePause game_pause = ANDROID_GAME_PAUSE_INIT;
@@ -102,6 +104,51 @@ static ANativeActivity *g_activity;
 ANativeActivity *runtime_android_activity(void) { return g_activity; }   /* runtime/feedback_android.c */
 void runtime_android_feedback_hardware(ANativeActivity *a);              /* runtime/feedback_android.c */
 const char *runtime_android_private_files(void) { return g_activity ? g_activity->internalDataPath : NULL; }
+
+/* Observe the existing successful-present counter off the frame path. No new
+ * allocation, syscall or lock is added to presentation. */
+static char mods_boot_ok_path[1200],mods_boot_private[1024],mods_boot_record[80];
+static pthread_t mods_boot_thread;
+static int mods_boot_started;
+static atomic_int mods_boot_cancel;
+static void mods_boot_stop(void) {
+    if(!mods_boot_started)return;
+    atomic_store_explicit(&mods_boot_cancel,1,memory_order_release);
+    pthread_join(mods_boot_thread,NULL);mods_boot_started=0;
+}
+static void *mods_boot_ready(void *unused) {
+    (void)unused;
+    while(!atomic_load_explicit(&mods_boot_cancel,memory_order_acquire)&&!atomic_load_explicit(&presented,memory_order_acquire))usleep(100000);
+    if(atomic_load_explicit(&mods_boot_cancel,memory_order_acquire))return NULL;
+    char temporary[1216];snprintf(temporary,sizeof temporary,"%s.tmp",mods_boot_ok_path);
+    int fd=open(temporary,O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC|O_NOFOLLOW,0600);
+    size_t len=strlen(mods_boot_record);
+    int ok=fd>=0&&write(fd,mods_boot_record,len)==(ssize_t)len&&fsync(fd)==0;
+    if(fd>=0)close(fd);
+    if(ok)ok=rename(temporary,mods_boot_ok_path)==0;
+    if(ok){fd=open(mods_boot_private,O_RDONLY|O_DIRECTORY|O_CLOEXEC);ok=fd>=0&&fsync(fd)==0;if(fd>=0)close(fd);}
+    if(!ok)unlink(temporary);
+    fprintf(stderr,"[mods] code=boot_ready published=%d signal=first_successful_present\n",ok);
+    return NULL;
+}
+static int mods_launch_config(const ANativeActivity *a,const char *version) {
+    JNIEnv *env=a->env;jclass cls=(*env)->GetObjectClass(env,a->clazz);
+    jmethodID consume=(*env)->GetMethodID(env,cls,"consumeModsVanillaOnce","()Z");
+    if(!consume){if((*env)->ExceptionCheck(env))(*env)->ExceptionClear(env);(*env)->DeleteLocalRef(env,cls);return 0;}
+    jboolean vanilla=(*env)->CallBooleanMethod(env,a->clazz,consume);(*env)->DeleteLocalRef(env,cls);
+    if((*env)->ExceptionCheck(env)){(*env)->ExceptionClear(env);return 0;}
+    return mods_launch_env(g_data,version,vanilla);
+}
+static void mods_boot_watch(const char *priv) {
+    mods_boot_stop();
+    ModPlan *plan=runtime_mods_plan();if(plan->vanilla||!plan->managed||!plan->count)return;
+    snprintf(mods_boot_ok_path,sizeof mods_boot_ok_path,"%s/mods-boot-ok",priv);
+    snprintf(mods_boot_private,sizeof mods_boot_private,"%s",priv);unlink(mods_boot_ok_path);
+    snprintf(mods_boot_record,sizeof mods_boot_record,"TOTKMODS1\t%s\n",plan->revision);
+    atomic_store_explicit(&mods_boot_cancel,0,memory_order_release);
+    int rc=pthread_create(&mods_boot_thread,NULL,mods_boot_ready,NULL);
+    if(!rc)mods_boot_started=1;else fprintf(stderr,"[mods] code=boot_ready_watch_failed errno=%d\n",rc);
+}
 
 /* The Android UI reads startup progress independently of the game's Vulkan surface. */
 static pthread_mutex_t boot_progress_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -1384,47 +1431,13 @@ static void live_ctl_start(void) {
    refused, since the process outlives a finished activity and the launcher would otherwise see a game running.
    A refusal also honors an inherited explicit logcat opt-in; environment files are not read yet. */
 static int g_game_lock = -1;
-static int start_refused(void) { if (g_game_lock >= 0) { close(g_game_lock); g_game_lock = -1; } log_mirror_start(); return -1; }
+static int start_refused(void) { mods_boot_stop();if (g_game_lock >= 0) { close(g_game_lock); g_game_lock = -1; } log_mirror_start(); return -1; }
 /* What the launcher menu may write into <private>/settings.env: the option mapping and the frame-generation timing
    block of the settings contract, and the game data folder when it is not on the primary storage (TOTK_DATA_DIR, which
    start_game reads before anything else), plus TOTK_AUTOLOAD for a session that writes settings.env and starts the game
    directly (the launcher rewrites the file without it), nothing else. Any other key is a stale or foreign writer and is
    ignored; a developer's options belong in <game>/totk.env, which is read after it and wins. */
-static const char *const settings_keys[] = {
-    "TOTK_FPS60", "TOTK_GPU_TIME", "TOTK_FRAMEGEN", "TOTK_RENDER_RES", "TOTK_ACQUIRE_SLACK", "TOTK_POST_SCALE", "TOTK_POST_SHARPNESS",
-    "TOTK_POST_SGSR_SHARPNESS", "TOTK_FXAA", "TOTK_POST_AA", "TOTK_SHADOW_RES", "TOTK_OPERATION_MODE", "TOTK_NATIVE_UI",
-    "TOTK_OVERLAY", "TOTK_OVERLAY_POS", "TOTK_COMPANION", "TOTK_FACE_BUTTONS", "TOTK_AUDIO_PREFILL_MS", "TOTK_LOCALE",
-    "TOTK_LANG", "TOTK_RUMBLE", "TOTK_RUMBLE_GAIN", "TOTK_GYRO", "TOTK_AUTOLOAD",
-    "TOTK_VK_SPLIT_PASS_DRAWS", "TOTK_ADPF_GPU",
-    "TOTK_FPS60_HYSTERESIS",
-    /* frame generation timing block */
-    "TOTK_REALTIME", "TOTK_FRAME_LAG", "TOTK_FPS_AUTO", "DM_PRESENT_HZ", "DM_PRESENT_INTERVAL", "TOTK_PRESENT_SLOTS",
-    "TOTK_VK_PRESENT", "TOTK_ACQUIRE_CLOCK", "TOTK_PACE", "TOTK_ASYNC_REPLAY",
-    /* Own-clock producers and validated display-rate requests (not observed modes). */
-    "TOTK_UNCAPPED", "TOTK_UNCAPPED_HZ", "TOTK_UNCAPPED_INTERVAL",
-    /* Accept existing Thor settings.env files; the menu now relies on the runtime default. */
-    "TOTK_UNCAPPED_DISPLAY_LOCK",
-    "TOTK_FRAME_RATE_HINT", "TOTK_FRAME_RATE_HINT_HZ",
-    "TOTK_DATA_DIR",
-};
-static int settings_key(const char *name) {
-    for (size_t i = 0; i < sizeof settings_keys / sizeof *settings_keys; i++) if (!strcmp(name, settings_keys[i])) return 1;
-    return 0;
-}
-/* One line of an env file: 1 and NAME / value for an assignment ("export " and one level of quotes allowed), 0 for a blank
-   or comment line, -1 (with *name at the line) for anything else. */
-static int env_line(char *line, char **name, char **value) {
-    char *s = line; while (*s == ' ' || *s == '\t') s++;
-    size_t n = strlen(s); while (n && (s[n - 1] == '\n' || s[n - 1] == '\r' || s[n - 1] == ' ')) s[--n] = 0;
-    *name = s;
-    if (!*s || *s == '#') return 0;
-    if (!strncmp(s, "export ", 7)) s += 7;
-    char *eq = strchr(s, '='); if (!eq || eq == s) return -1;
-    *eq = 0; char *v = eq + 1;
-    size_t vn = strlen(v); if (vn >= 2 && (v[0] == '"' || v[0] == '\'') && v[vn - 1] == v[0]) { v[vn - 1] = 0; v++; }
-    *name = s; *value = v;
-    return 1;
-}
+#include "android_launch_env.h"
 /* settings.env's TOTK_DATA_DIR (the last one, as the parser would apply it), without touching the environment: 1 if set. */
 static int settings_data_dir(const char *path, char *out, size_t cap) {
     FILE *f = fopen(path, "r"); if (!f) return 0;
@@ -1724,11 +1737,11 @@ static void *game_thread(void *arg) {
  * Native-UI output policy remains limited to a docked request for native UI. */
 static void android_native_ui_mode_policy(void) {
     const char *scene=getenv("TOTK_SCENE_SCALE"), *aa=getenv("TOTK_SCENE_AA");
-    if ((scene && (!strcmp(scene,"sgsr") || !strcmp(scene,"fsr"))) || (aa && !strcmp(aa,"smaa"))) {
+    if (android_scene_composition(scene,aa)) {
         /* Scene filtering precedes UI, so use the host composition path even
          * when a stale NATIVE_UI=0 was left in totk.env. This is opt-in only. */
         setenv("TOTK_NATIVE_UI","1",1);
-        setenv("TOTK_OUTPUT_RES","0",1);
+        setenv("TOTK_OUTPUT_RES",android_guest_output(getenv("TOTK_OUTPUT_RES"),1,1,1),1);
         setenv("TOTK_APP_WIDTH","1920",1);
         fprintf(stderr,"[totk-app] scene policy: scale=%s AA=%s; native composition effective=1; shipping guest canvas, window-sized output (process only; totk.env unchanged)\n",scene?scene:"off",aa?aa:"off");
         return;
@@ -1741,7 +1754,7 @@ static void android_native_ui_mode_policy(void) {
     }
     if (!ui || strcmp(ui,"1") || handheld) return;
     const char *output=getenv("TOTK_OUTPUT_RES");
-    if (!output || !*output || !strcmp(output,"auto")) setenv("TOTK_OUTPUT_RES","0",1);
+    if (!output || !*output || !strcmp(output,"auto")) setenv("TOTK_OUTPUT_RES",android_guest_output(output,1,handheld,0),1);
     setenv("TOTK_NATIVE_UI","0",1);
     fprintf(stderr,"[totk-app] native UI mode policy: docked requested=1 effective=0; shipping guest UI, OUTPUT_RES=%s APP_WIDTH=%s (process only; totk.env unchanged)\n",
         getenv("TOTK_OUTPUT_RES"),getenv("TOTK_APP_WIDTH"));
@@ -1836,6 +1849,7 @@ static int start_game(const ANativeActivity *a) {
        copied in belong to the shell user, and the app cannot open them for writing (the account file's lock). The
        game folder's user-data/ is imported once, when the private one does not exist yet. */
     const char *priv = a->internalDataPath;
+    if(!mods_launch_config(a,version)){fprintf(stderr,"[mods] code=launch_config_failed\n");return start_refused();}
     char pu[1200]; snprintf(pu, sizeof pu, "%s/user-data", priv);
     snprintf(p, sizeof p, "%s/user-data", g_data);
     if (!is_dir(pu) && is_dir(p)) { int n = copy_tree(p, pu); fprintf(stderr, "[totk-app] saves: imported %d files from %s into %s\n", n, p, pu); }
@@ -1880,6 +1894,7 @@ static int start_game(const ANativeActivity *a) {
     snprintf(p, sizeof p, "%s/shaders/%s/seed.vkpack", g_data, version); if (is_file(p)) env_default("TOTK_VK_SEED_IO", "%s", "1");
     mkdir(pu, 0700);
     snprintf(p, sizeof p, "%s/state", priv); mkdir(p, 0700);
+    mods_boot_watch(priv);
     pipeline_key_asset(a);
     driver_setup(a->internalDataPath);
     runtime_input_diag_start(); /* Android constructors defer until all environment defaults are frozen */

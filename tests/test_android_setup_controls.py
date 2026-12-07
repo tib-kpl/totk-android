@@ -86,8 +86,11 @@ class SetupService {
     static void listen(SetupActivity activity) { listens++; }
     static void unlisten(SetupActivity activity) { unlistens++; }
 }
+class ModManager { static boolean busy; static boolean pending() { return false; } }
+class ModScreens { void poll() {} }
 class Strings {
     static final String SAVE_WAIT_TIMEOUT = "save timeout", CLOSE_GAME_TIMEOUT = "close timeout";
+    static final String MODS_CHANGING = "Changing mods", MODS_FINISH_IMPORT = "Finish import", MODS_WORK = "Mod operation";
     static String gameLockError(String reason) { return reason; }
     static String tr(String english) { return english; }
 }
@@ -122,6 +125,7 @@ public final class SetupActivity extends BaseActivity {
     String blockedNeed = "", closeId = "probe";
     String note = "";
     TextView gameNotice;
+    ModScreens modScreens;
     final ExitNotice exitNotice = new ExitNotice();
     ServiceConnection closeConnection, gameHoldConnection;
     boolean gameHoldFailed, gameHoldOpening, finishing, destroyed;
@@ -154,6 +158,7 @@ public final class SetupActivity extends BaseActivity {
     boolean isFinishing() { return finishing; }
     boolean isDestroyed() { return destroyed; }
     void render() { renders++; }
+    void showNote(String text) { note = text; }
     void updateGameNotice() { notices++; }
     boolean bindService(Intent intent, ServiceConnection connection, int flags) {
         binds++; bindFlags = flags;
