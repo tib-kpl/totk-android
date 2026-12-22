@@ -52,9 +52,11 @@ static inline int mods_stat_equal(const struct stat *a,const struct stat *b) {
 #define MOD_MTIM st_mtim
 #define MOD_CTIM st_ctim
 #endif
+    // Whole seconds only: an exFAT SD card (through Android's FUSE) gives a file's times with nanoseconds the first time and
+    // cut to 10 ms the next, so a file nobody touched looked changed and every launch plan was refused. The cut never
+    // reaches the next second, so a real change is still seen by the size, the inode and the seconds.
     return a->st_dev==b->st_dev&&a->st_ino==b->st_ino&&a->st_size==b->st_size&&
-        a->MOD_MTIM.tv_sec==b->MOD_MTIM.tv_sec&&a->MOD_MTIM.tv_nsec==b->MOD_MTIM.tv_nsec&&
-        a->MOD_CTIM.tv_sec==b->MOD_CTIM.tv_sec&&a->MOD_CTIM.tv_nsec==b->MOD_CTIM.tv_nsec;
+        a->MOD_MTIM.tv_sec==b->MOD_MTIM.tv_sec&&a->MOD_CTIM.tv_sec==b->MOD_CTIM.tv_sec;
 }
 static inline int mods_openat(int root,const char *relative,int directory) {
     if(!mods_path_ok(relative)){errno=EINVAL;return -1;}
